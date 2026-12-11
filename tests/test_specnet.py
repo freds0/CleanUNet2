@@ -130,6 +130,23 @@ def test_tf_mamba_residual_gain_preserves_warm_start_and_can_exceed_noisy_magnit
         extended.load_state_dict(incomplete_legacy)
 
 
+def test_additive_residual_warm_start_and_empty_bins():
+    torch.manual_seed(4)
+    baseline = tf_net().eval()
+    torch.manual_seed(4)
+    model = tf_net(additive_residual_limit=0.5).eval()
+    model.load_state_dict(baseline.state_dict(), strict=True)
+    x = torch.rand(1, F_BINS, 12)
+    x[:, 4, 4] = 0
+    torch.testing.assert_close(model(x), baseline(x), rtol=0, atol=0)
+    model(x).mean().backward()
+    assert model.mag_residual.weight.grad.abs().sum() > 0
+    with torch.no_grad():
+        model.mag_residual.bias.fill_(2)
+        assert model(x)[0, 4, 4] > 0
+        assert torch.equal(model(torch.zeros_like(x)), torch.zeros_like(x))
+
+
 def test_cumulative_norm_is_causal_and_scale_invariant():
     x = torch.rand(1, 5, 30) + 0.1
     y = x.clone()

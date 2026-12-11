@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 from config_utils import load_config  # noqa: E402
 from scripts.compare_runs import read_metrics  # noqa: E402
 
-ARMS = ("tf2", "continuation", "gain", "si_sdr", "alcateia")
+ARMS = ("tf2", "continuation", "gain", "si_sdr", "alcateia", "additive")
 DEV = {
     "vb": "dev_multi_vb",
     "ears_wham": "dev_multi_ears_wham",
@@ -63,6 +63,8 @@ def config_for(args, arm, run_dir):
     cfg["logger"]["tensorboard"].update(save_dir=str(run_dir), name="tensorboard")
     if arm == "gain":
         cfg["model"]["architecture"]["cleanspecnet_params"]["residual_gain_limit"] = 0.3 * math.log(2)
+    if arm == "additive":
+        cfg["model"]["architecture"]["cleanspecnet_params"]["additive_residual_limit"] = 0.5
     if arm == "si_sdr":
         cfg["loss"]["spec_terms"]["si_sdr"] = 0.02
     if arm == "alcateia":

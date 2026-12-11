@@ -136,6 +136,7 @@ class TFMambaSpecNet(nn.Module):
         hidden_subbands: int = 16,
         backend: str = "auto",
         residual_gain_limit: float = 0.0,
+        additive_residual_limit: float = 0.0,
     ):
         super().__init__()
         if output_mode not in OUTPUT_MODES:
@@ -146,6 +147,10 @@ class TFMambaSpecNet(nn.Module):
             raise ValueError("residual_gain_limit must be finite and non-negative")
         if residual_gain_limit and output_mode != "mask":
             raise ValueError("residual_gain_limit requires output_mode='mask'")
+        if not math.isfinite(additive_residual_limit) or additive_residual_limit < 0:
+            raise ValueError("additive_residual_limit must be finite and non-negative")
+        if additive_residual_limit and output_mode != "mask":
+            raise ValueError("additive_residual_limit requires output_mode='mask'")
         self.n_freq = input_channels
         self.feature_groups = feature_groups
         self.output_mode = output_mode
@@ -155,6 +160,7 @@ class TFMambaSpecNet(nn.Module):
         self.hidden_dim = hidden_dim
         self.hidden_subbands = hidden_subbands
         self.residual_gain_limit = residual_gain_limit
+        self.additive_residual_limit = additive_residual_limit
         self.backbone_type = "tf_mamba"
         backend = resolve_backend(backend)
         if freq_downsample < 1:
@@ -185,6 +191,12 @@ class TFMambaSpecNet(nn.Module):
                 self.mag_gain = nn.Conv2d(C0, 1, kernel_size=1)
                 init_output_layer(self.mag_gain, "residual")
             self._register_load_state_dict_pre_hook(self._load_legacy_gain)
+        self.mag_residual = None
+        if additive_residual_limit:
+            with torch.random.fork_rng(devices=[]):
+                self.mag_residual = nn.Conv2d(C0, 1, kernel_size=1)
+                init_output_layer(self.mag_residual, "residual")
+            self._register_load_state_dict_pre_hook(self._load_legacy_residual)
 
     def _load_legacy_gain(self, state_dict, prefix, *args):
         """A checkpoint predating the gain head starts with exactly the original mask."""
@@ -193,6 +205,13 @@ class TFMambaSpecNet(nn.Module):
         if weight_key not in state_dict and bias_key not in state_dict:
             state_dict[weight_key] = torch.zeros_like(self.mag_gain.weight)
             state_dict[bias_key] = torch.zeros_like(self.mag_gain.bias)
+
+    def _load_legacy_residual(self, state_dict, prefix, *args):
+        weight_key = prefix + "mag_residual.weight"
+        bias_key = prefix + "mag_residual.bias"
+        if weight_key not in state_dict and bias_key not in state_dict:
+            state_dict[weight_key] = torch.zeros_like(self.mag_residual.weight)
+            state_dict[bias_key] = torch.zeros_like(self.mag_residual.bias)
 
     def forward(self, x: Tensor, return_hidden: bool = False):
         """Enhanced spectrogram (B, F, T), plus the hidden features with ``return_hidden``."""
@@ -230,6 +249,10 @@ class TFMambaSpecNet(nn.Module):
             # Bound the log gain on the compressed magnitude. Zero logits preserve the original mask.
             gain = self.mag_gain(mag_features).squeeze(1).to(enhanced.dtype)
             enhanced = enhanced * torch.exp(self.residual_gain_limit * torch.tanh(gain))
+        if self.mag_residual is not None:
+            neighborhood = F.avg_pool2d(F.pad(spec.unsqueeze(1), (1, 1, 1, 1)), 3, stride=1).squeeze(1)
+            correction = torch.tanh(self.mag_residual(mag_features).squeeze(1))
+            enhanced = (enhanced + self.additive_residual_limit * neighborhood * correction).clamp_min(0)
         out = {"spec": enhanced, "hidden": hidden, "phase": None}
         if self.predicts_phase:
             out["phase"] = phase_from(self.phase_out(self._decode(z, skips, self.phase_up)).float())
