@@ -85,11 +85,46 @@ blocos residuais, comparando qualidade e custo de inferência por hora de GPU.
   11,64 dB e STOI de 0,705 a 0,838. Os IDs de diretório foram usados para separar o protótipo. Na edição
   `dataset_alcateia_dubladores_audiobooks-11-07-2023`, use os IDs de locutor dos metadados para a divisão final.
 - Em 11/12/2026, a RTX 4090 concluiu um smoke test de um update a partir do checkpoint TF2: validação
-  PESQ-WB 2,914, STOI 0,925 e SI-SDR 16,03 dB. Esse resultado só confirma a execução do pipeline, não é
-  comparável ao piloto de orçamento completo. Os braços `continuation`, `gain`, `si_sdr` e `additive`
-  estão em execução em `~/experiments/mamba_quality_pilot`, com 5.000 updates de gerador cada; os logs
-  e checkpoints ficam nessa pasta. Ainda não há métricas finais para comparar. O dataset Alcateia exato
-  permanece pendente: o caminho informado contém o mapa de arquivos, mas não os áudios referenciados.
+  PESQ-WB 2,914, STOI 0,925 e SI-SDR 16,03 dB. Esse resultado confirma somente a execução do pipeline.
+  Em seguida, `continuation`, `gain`, `si_sdr` e `additive` concluíram 5.000 updates de gerador cada. O
+  conjunto `test` foi avaliado para os quatro braços e TF2 nos seis domínios abaixo. Resultados e logs
+  estão em `~/experiments/mamba_quality_pilot` no servidor CEIA. O Alcateia exato segue pendente: o
+  caminho informado contém o mapa, mas não os áudios referenciados.
+
+## Resultados do piloto no test
+
+Cada domínio teve cobertura completa: VoiceBank 824, VCTK não visto 800, DNS seco 150, DNS reverberante
+150, EARS-WHAM 886 e Libri2Mix 3.000 pares. A avaliação usou inferência espectral e PESQ-WB com banda
+limitada conforme `quality_pilot.py`. As diferenças são pareadas contra TF2, com 10.000 reamostragens
+bootstrap por arquivos; o macro dá o mesmo peso a cada um dos seis domínios.
+
+| Braço | Δ PESQ-WB [IC 95%] | Δ PESQ-WB >100 Hz [IC 95%] | Δ SI-SDR dB [IC 95%] | Δ STOI |
+| --- | ---: | ---: | ---: | ---: |
+| `continuation` | +0,0025 [+0,0015; +0,0037] | +0,0026 [+0,0020; +0,0032] | +0,0158 [+0,0085; +0,0240] | ≈0,0000 |
+| `gain` | +0,0029 [+0,0016; +0,0042] | +0,0035 [+0,0029; +0,0041] | +0,0153 [+0,0062; +0,0247] | ≈0,0000 |
+| `si_sdr` | −0,0050 [−0,0068; −0,0032] | +0,0009 [−0,0003; +0,0020] | **+0,2610 [+0,2463; +0,2771]** | ≈0,0000 |
+| `additive` | +0,0042 [+0,0030; +0,0054] | +0,0051 [+0,0045; +0,0057] | +0,0063 [−0,0029; +0,0159] | ≈0,0000 |
+
+O `si_sdr` ganhou fidelidade temporal, com a maior mudança no VoiceBank. Seus deltas por domínio foram:
+
+| Domínio | Δ PESQ-WB | Δ SI-SDR dB | Δ STOI |
+| --- | ---: | ---: | ---: |
+| VoiceBank | −0,0029 | +1,0092 | +0,0002 |
+| VCTK não visto | −0,0159 | +0,0623 | +0,0002 |
+| DNS seco | +0,0041 | +0,1554 | −0,0002 |
+| DNS reverberante | −0,0161 | −0,0352 | −0,0002 |
+| EARS-WHAM | +0,0036 | +0,2028 | +0,0000 |
+| Libri2Mix | −0,0028 | +0,1712 | −0,0001 |
+
+No `dev`, `si_sdr` também obteve Δ SI-SDR macro +0,3586 dB com Δ PESQ-WB −0,0020. Assim, ele atende
+ao critério proposto de +0,20 dB SI-SDR com queda de PESQ menor que 0,01; as variações por domínio
+ficaram dentro dos limites definidos no plano. `continuation`, `gain` e `additive` tiveram alterações
+macro pequenas e não atingiram os limiares de promoção. Recomenda-se repetir `si_sdr` com mais duas
+sementes e fazer escuta cega antes de promover o checkpoint.
+
+Como todos os braços foram comparados no `test` a pedido do usuário, esses números deixam de ser uma
+avaliação final intocada para escolhas futuras. Para uma alegação final de generalização após novas
+decisões de treino, use um conjunto de teste novo ou externo.
 
 ## Execução no CEIA
 
