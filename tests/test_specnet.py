@@ -147,6 +147,16 @@ def test_additive_residual_warm_start_and_empty_bins():
         assert torch.equal(model(torch.zeros_like(x)), torch.zeros_like(x))
 
 
+def test_additive_residual_preserves_causality():
+    torch.manual_seed(9)
+    model = tf_net(additive_residual_limit=0.5).eval()
+    x = torch.rand(1, F_BINS, 16)
+    changed_future = x.clone()
+    changed_future[..., 9:] = torch.rand_like(changed_future[..., 9:])
+    with torch.no_grad():
+        torch.testing.assert_close(model(x)[..., :9], model(changed_future)[..., :9], rtol=0, atol=0)
+
+
 def test_cumulative_norm_is_causal_and_scale_invariant():
     x = torch.rand(1, 5, 30) + 0.1
     y = x.clone()

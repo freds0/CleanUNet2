@@ -250,7 +250,12 @@ class TFMambaSpecNet(nn.Module):
             gain = self.mag_gain(mag_features).squeeze(1).to(enhanced.dtype)
             enhanced = enhanced * torch.exp(self.residual_gain_limit * torch.tanh(gain))
         if self.mag_residual is not None:
-            neighborhood = F.avg_pool2d(F.pad(spec.unsqueeze(1), (1, 1, 1, 1)), 3, stride=1).squeeze(1)
+            # The correction scale may use neighboring energy, but causal models must
+            # not let future frames affect earlier outputs.
+            time_pad = (2, 0) if self.causal else (1, 1)
+            neighborhood = F.avg_pool2d(
+                F.pad(spec.unsqueeze(1), (*time_pad, 1, 1)), 3, stride=1
+            ).squeeze(1)
             correction = torch.tanh(self.mag_residual(mag_features).squeeze(1))
             enhanced = (enhanced + self.additive_residual_limit * neighborhood * correction).clamp_min(0)
         out = {"spec": enhanced, "hidden": hidden, "phase": None}
