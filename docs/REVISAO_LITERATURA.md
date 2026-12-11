@@ -40,18 +40,7 @@ avaliação independente do discriminador. [Relatório local](../experiments/QUA
 
 ## Arquivos de referência
 
-O [manifesto](PDFS.tsv) contém os 15 nomes de arquivo e endereços diretos dos PDFs. Consulte os links para ler os
-artigos. A cópia binária para esta pasta ficou pendente por restrição de rede do terminal. Em um terminal com acesso
-à internet, este comando baixa as cópias públicas na raiz do projeto, em `docs/papers/`.
-
-```bash
-mkdir -p docs/papers
-while IFS=$'\t' read -r filename url; do
-  if curl --fail --location --retry 2 --output "docs/papers/${filename}.part" "$url" &&
-     [ "$(head -c 5 "docs/papers/${filename}.part")" = '%PDF-' ]; then
-    mv "docs/papers/${filename}.part" "docs/papers/${filename}"
-  fi
-done < docs/PDFS.tsv
-```
+O [manifesto](PDFS.tsv) registra os 15 nomes de arquivo e endereços diretos. As cópias públicas dos PDFs estão em
+[`papers/`](papers/), para consulta offline. O manifesto permite conferir a fonte de cada arquivo.
 
 [Plano de desenvolvimento](PLANO_DESENVOLVIMENTO.md)
