@@ -84,9 +84,12 @@ blocos residuais, comparando qualidade e custo de inferência por hora de GPU.
   sintético e SNR ativo de −5, 0 e +10 dB, o TF2 original elevou PESQ-WB de 1,206 a 2,132, SI-SDR de −0,22 a
   11,64 dB e STOI de 0,705 a 0,838. Os IDs de diretório foram usados para separar o protótipo. Na edição
   `dataset_alcateia_dubladores_audiobooks-11-07-2023`, use os IDs de locutor dos metadados para a divisão final.
-- O SSH do script `~/bin/conectar_ceia4090.sh` retornou `socket: Operation not permitted` antes da
-  autenticação. O ambiente local também ficou sem CUDA. O treino completo na RTX 4090, a inspeção do
-  acervo exato no servidor e os resultados comparativos das ablações estão pendentes.
+- Em 11/12/2026, a RTX 4090 concluiu um smoke test de um update a partir do checkpoint TF2: validação
+  PESQ-WB 2,914, STOI 0,925 e SI-SDR 16,03 dB. Esse resultado só confirma a execução do pipeline, não é
+  comparável ao piloto de orçamento completo. Os braços `continuation`, `gain`, `si_sdr` e `additive`
+  estão em execução em `~/experiments/mamba_quality_pilot`, com 5.000 updates de gerador cada; os logs
+  e checkpoints ficam nessa pasta. Ainda não há métricas finais para comparar. O dataset Alcateia exato
+  permanece pendente: o caminho informado contém o mapa de arquivos, mas não os áudios referenciados.
 
 ## Execução no CEIA
 
