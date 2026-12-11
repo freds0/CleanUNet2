@@ -1,0 +1,11 @@
+# A3: M1 (configs/all_data/M1_wave_mamba.yaml), seed 2: 133,300 steps of 16 x 15.36 s from scratch.
+base: ../../../configs/all_data/M1_wave_mamba.yaml
+model:
+  architecture: ../../../configs/model/cleanunet_mamba_bidir_e8.yaml
+data:
+  mixture: {worker_stderr: experiments/pending/A3_M1_s2/worker_stderr.log}
+callbacks:
+  best_checkpoint: {dirpath: experiments/pending/A3_M1_s2}
+logger:
+  tensorboard: {save_dir: experiments/pending, name: A3_M1_s2/tb}
+seed: 2

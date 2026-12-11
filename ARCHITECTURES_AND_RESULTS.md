@@ -177,7 +177,9 @@ compressed spectrum of the input-normalized signals:
 The metric discriminator (`cleanunet/metric_disc.py`) is the MetricGAN-style CNN of the waveform recipes. It takes the
 power-0.3 magnitudes (STFT 400 / 100) of the reference and the estimate as two channels: four strided Conv2d blocks
 with spectral normalization, InstanceNorm and PReLU, global max pooling, two linear layers and a learnable sigmoid.
-The PESQ targets come from a CPU pool. In TF2 it starts with 600 discriminator-only steps.
+The PESQ targets come from a CPU pool. For the first 600 batches of TF2, the discriminator trains and the generator
+updates using reconstruction losses. The adversarial term is enabled from batch 601. Lightning's global step counts
+both optimizer updates in MetricGAN runs.
 
 **Training lineage of TF2** (details in 4.2 and 4.3), all on the all-data mixture with batch 8 × 2.048 s:
 
@@ -631,3 +633,6 @@ The full time-frequency runs are done (5.8).
 - Phase 4: final model. dconv is the only waveform candidate worth a longer test, given its cost.
 - A larger time-frequency branch: each size so far improved every domain. A metric loss that keeps SI-SDR.
 - Use TF2 alone as the all-data system, unless the SI-SDR of the blend matters.
+
+The [quality pilot](experiments/QUALITY_PILOT.md) follows up with a paired reanalysis and controlled TF2 fine-tunes for
+magnitude reconstruction, SI-SDR and Alcateia studio speech.

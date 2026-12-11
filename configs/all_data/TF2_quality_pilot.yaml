@@ -1,0 +1,17 @@
+# Matched fine-tunes from TF2, including its already-trained metric discriminator.
+# Each epoch is 2,500 generator updates and 2,500 discriminator updates.
+base: TF2_tfmamba_l_mgan.yaml
+trainer:
+  accelerator: gpu
+  max_epochs: 2
+  num_sanity_val_steps: 0
+data:
+  mixture: {epoch_size: 20000}
+model:
+  init: {cleanspecnet_checkpoint: null}
+loss:
+  metric_gan: {warmup_steps: 0}
+optim: {lr: 1.0e-5}
+callbacks:
+  best_checkpoint: {save_top_k: 0}
+validation: {log_audio_examples: 0}

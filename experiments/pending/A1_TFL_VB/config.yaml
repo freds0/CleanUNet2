@@ -1,0 +1,33 @@
+# A1 (a): TF-Mamba tf_l (C 96, C0 32, 6 blocks) trained only on VoiceBank-DEMAND, from scratch.
+# Losses of tf_l / TF1 (0.9 mse + 0.3 phase + 0.1 complex + 0.1 consistency + 0.2 wave), batch 8 x 2.048 s,
+# 300,000 steps (the step count of TF1). LR 3e-4: the from-scratch LR of tf_l (TF1's 2e-4 was a warm start).
+# Data pipeline of the VoiceBank track (Z4 / W5): train.csv + MUSAN noise p 0.5, polarity inversion p 0.5 (inherited).
+# Validation on val_unseen every 7 epochs (7 x 1,350 = 9,450 steps, ~ the 10,000-step cadence of TF1); the
+# checkpoint with the best val/pesq is selected (early stopping), and the run stops if val/pesq has not improved for
+# 10 validations (~95k steps).
+base: ../../../configs/screen/tf_l.yaml
+model:
+  architecture: ../../../configs/model/tfmamba_v2_spec_l.yaml
+  init: {}
+  train_cleanunet: false
+data:
+  mixture: null                       # VoiceBank track: no multi-corpus mixture
+  data_dir: /home/fred/DATASETS/VoiceBank-DEMAND-16k
+  train_list_path: filelists/train.csv        # 10,802 files, 26 speakers (the split of Z4 / W5)
+  val_list_path: filelists/val_unseen.csv     # p226 / p287 with unseen DEMAND noise: selection set of the VB track
+  num_workers: 16
+  batch_size: 8
+  segment_size: 32768
+  ext_noise: {dir: /home/fred/DATASETS/MUSAN/musan, p: 0.5, snr_db: [-5, 20]}   # as Z4 / W5
+optim: {lr: 3.0e-4}
+trainer: {max_epochs: -1, max_steps: 300000, check_val_every_n_epoch: 7}
+callbacks:
+  best_checkpoint: {dirpath: experiments/pending/A1_TFL_VB, save_top_k: 3}
+  early_stopping:
+    _target_: pytorch_lightning.callbacks.EarlyStopping
+    monitor: val/pesq
+    mode: max
+    patience: 10
+    check_on_train_epoch_end: false
+logger:
+  tensorboard: {save_dir: experiments/pending, name: A1_TFL_VB/tb}

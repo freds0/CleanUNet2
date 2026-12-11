@@ -2,6 +2,7 @@
 
 - ``CleanUNet2Loss``: L1 on the waveform plus the multi-resolution STFT loss (spectral convergence + log magnitude).
 - ``CompressedMagnitudeLoss``: MSE between power-compressed STFT magnitudes.
+- ``negative_si_sdr``: differentiable scale-invariant SDR loss in dB.
 - ``AntiWrappingPhaseLoss`` and ``phase_losses``: phase losses with anti-wrapping (MP-SENet style).
 - ``CleanUnetLoss``, ``naive_loss_fn``, ``ComplexL1Loss``: losses of the original code, kept for reference.
 """
@@ -10,6 +11,21 @@ import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+
+
+def negative_si_sdr(reference: torch.Tensor, estimate: torch.Tensor, eps: float = 1e-8) -> torch.Tensor:
+    """Mean negative SI-SDR in dB for input-normalized waveforms, skipping silent targets."""
+    reference = reference.float().flatten(1)
+    estimate = estimate.float().flatten(1)
+    reference = reference - reference.mean(dim=-1, keepdim=True)
+    estimate = estimate - estimate.mean(dim=-1, keepdim=True)
+    energy = reference.square().mean(dim=-1, keepdim=True)
+    projection = (estimate * reference).mean(dim=-1, keepdim=True) / energy.clamp_min(eps) * reference
+    error = estimate - projection
+    loss = 10 * ((error.square().mean(dim=-1, keepdim=True) + eps).log10()
+                 - (projection.square().mean(dim=-1, keepdim=True) + eps).log10())
+    valid = energy > eps
+    return loss.masked_fill(~valid, 0).sum() / valid.sum().clamp_min(1)
 
 
 def naive_loss_fn(clean_audio, denoised_audio, clean_spec, denoised_spec):

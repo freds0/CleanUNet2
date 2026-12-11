@@ -15,14 +15,15 @@ import torch.nn.functional as F
 
 from augment import Augmenter
 from cleanunet.blend import blend, blend_with_spec
+from cleanunet.checkpoint_io import load_submodule_weights
 from cleanunet.cleanspecnet import safe_atan2
 from cleanunet.cleanunet2 import CleanUNet2
 from cleanunet.metric_disc import MetricDiscriminator, batch_pesq, discriminator_loss, generator_loss
 from evaluation.metrics import evaluate_many, summarize
 from losses import (AntiWrappingPhaseLoss, CleanUNet2Loss, CompressedComplexLoss, CompressedMagnitudeLoss,
-                    MultiResolutionSTFTLoss, phase_losses)
+                    MultiResolutionSTFTLoss, negative_si_sdr, phase_losses)
 
-SPEC_TERMS = ("l1", "mse", "wave", "phase", "complex", "consistency")
+SPEC_TERMS = ("l1", "mse", "wave", "phase", "complex", "consistency", "si_sdr")
 
 
 class CleanUNetLightningModule(pl.LightningModule):
@@ -105,6 +106,7 @@ class CleanUNetLightningModule(pl.LightningModule):
         #   phase        anti-wrapping phase losses (needs a phase head)
         #   complex      MSE between compressed complex spectra (needs a phase head)
         #   consistency  STFT(iSTFT(estimate)) vs estimate (needs a phase head)
+        #   si_sdr       negative SI-SDR in dB on input-normalized resynthesis
         self.spec_terms = {k: float(v) for k, v in (loss_cfg.get("spec_terms") or {"l1": 1.0}).items()}
         unknown = set(self.spec_terms) - set(SPEC_TERMS)
         if unknown:
@@ -186,7 +188,7 @@ class CleanUNetLightningModule(pl.LightningModule):
 
         # 8. Metric discriminator (IMPROVEMENT_PLAN.md, W2): MetricGAN+-style adversarial PESQ loss. Two optimizers,
         #    so the module switches to manual optimization and clips the gradients itself (train.py then leaves
-        #    trainer.gradient_clip_val out). The first `warmup_steps` steps train the discriminator alone.
+        #    trainer.gradient_clip_val out). During warmup, the generator uses reconstruction losses.
         mg = loss_cfg.get("metric_gan") or {}
         self.mgan_weight = float(mg.get("weight", 0.0))
         self.metric_disc = None
@@ -196,6 +198,8 @@ class CleanUNetLightningModule(pl.LightningModule):
             hp = float(mg.get("highpass_hz", 0.0))
             self.metric_disc = MetricDiscriminator(**(mg.get("disc") or {}), highpass_hz=hp,
                                                    sample_rate=self.sample_rate)
+            if mg.get("init_checkpoint"):
+                load_submodule_weights(self.metric_disc, mg["init_checkpoint"], "metric_disc")
             self.mgan_warmup = int(mg.get("warmup_steps", 300))
             self.mgan_d_lr = float(mg.get("d_lr", 5e-4))
             self.mgan_workers = int(mg.get("pesq_workers", 8))
@@ -321,11 +325,13 @@ class CleanUNetLightningModule(pl.LightningModule):
                 est_c = torch.polar(spec.clamp(min=0), phase)
                 ref_c = torch.polar(target, ref_phase)
                 add("complex", (est_c - ref_c).abs().pow(2).mean())
-        if t.get("wave") or (phase is not None and t.get("consistency")):
+        if t.get("wave") or t.get("si_sdr") or (phase is not None and t.get("consistency")):
             x_norm = noisy.view(noisy.shape[0], 1, -1).float() / scale
             y = m.spec_to_wave(spec, x_norm, clean.shape[-1], phase=phase)
             if t.get("wave"):
                 add("wave", self.criterion(clean.view_as(y), y * scale))
+            if t.get("si_sdr"):
+                add("si_sdr", negative_si_sdr(clean.view_as(y).float() / scale, y))
             if phase is not None and t.get("consistency"):
                 S = m.spectrogram
                 Y = S.complex_stft(y)[..., :T]

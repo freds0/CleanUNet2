@@ -1,0 +1,16 @@
+# A1 (b): A1_TFL_VB + metric discriminator, the TF2 recipe: weight 0.3, 600 discriminator-only steps, LR 2e-5,
+# ~40,000 generator steps: 30 epochs of 1,350 steps = 40,500 (epochs, not max_steps: with two optimizers Lightning's
+# global_step counts both, and the cosine schedule is sized from the epochs). Validation every 5 epochs on val_unseen.
+base: ../A1_TFL_VB/config.yaml
+model:
+  architecture: ../../../configs/model/tfmamba_v2_spec_l.yaml
+  init: {cleanspecnet_checkpoint: experiments/pending/A1_TFL_VB/selected.ckpt}
+loss:
+  metric_gan: {weight: 0.3, pesq_workers: 16, warmup_steps: 600}
+optim: {lr: 2.0e-5}
+trainer: {max_epochs: 30, max_steps: -1, check_val_every_n_epoch: 5}
+callbacks:
+  best_checkpoint: {dirpath: experiments/pending/A1_TFL_VB_MGAN, save_top_k: 2}
+  early_stopping: null
+logger:
+  tensorboard: {save_dir: experiments/pending, name: A1_TFL_VB_MGAN/tb}

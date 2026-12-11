@@ -1,0 +1,12 @@
+# A3: TF1 (configs/all_data/TF1_tfmamba_l.yaml), seed 1, from the selected checkpoint of A3_TF-L_s1.
+base: ../../../configs/all_data/TF1_tfmamba_l.yaml
+model:
+  architecture: ../../../configs/model/tfmamba_v2_spec_l.yaml
+  init: {cleanspecnet_checkpoint: experiments/pending/A3_TF-L_s1/selected.ckpt}
+data:
+  mixture: {worker_stderr: experiments/pending/A3_TF1_s1/worker_stderr.log}
+callbacks:
+  best_checkpoint: {dirpath: experiments/pending/A3_TF1_s1}
+logger:
+  tensorboard: {save_dir: experiments/pending, name: A3_TF1_s1/tb}
+seed: 1

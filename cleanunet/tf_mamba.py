@@ -7,6 +7,7 @@ N2 of IMPROVEMENT_PLAN.md: dual-path time-frequency CleanSpecNet with Mamba (SEM
       -> n_blocks x [Mamba over time (causal, one sequence per frequency bin)
                      + Mamba over frequency (bidirectional, one sequence per frame)]
       -> magnitude decoder (frequency upsampling with encoder skips) -> mask / residual / direct
+         with an optional bounded gain correction to the mask
       -> optional phase decoder (pseudo real / imaginary parts -> atan2)
 
 Time causality: every convolution is left-padded in time, the normalization is per frame and the time
@@ -17,7 +18,7 @@ current frame and may therefore be bidirectional even in a streaming model.
 `hidden_subbands` frequency sub-bands and projected to `hidden_dim`.
 """
 
-from typing import Optional
+import math
 
 import torch
 import torch.nn as nn
@@ -134,12 +135,17 @@ class TFMambaSpecNet(nn.Module):
         hidden_dim: int = 512,
         hidden_subbands: int = 16,
         backend: str = "auto",
+        residual_gain_limit: float = 0.0,
     ):
         super().__init__()
         if output_mode not in OUTPUT_MODES:
             raise ValueError(f"output_mode must be direct | residual | mask, got '{output_mode}'")
         if input_norm not in ("none", "cumulative"):
             raise ValueError(f"input_norm must be none | cumulative, got '{input_norm}'")
+        if not math.isfinite(residual_gain_limit) or residual_gain_limit < 0:
+            raise ValueError("residual_gain_limit must be finite and non-negative")
+        if residual_gain_limit and output_mode != "mask":
+            raise ValueError("residual_gain_limit requires output_mode='mask'")
         self.n_freq = input_channels
         self.feature_groups = feature_groups
         self.output_mode = output_mode
@@ -148,6 +154,7 @@ class TFMambaSpecNet(nn.Module):
         self.causal = causal
         self.hidden_dim = hidden_dim
         self.hidden_subbands = hidden_subbands
+        self.residual_gain_limit = residual_gain_limit
         self.backbone_type = "tf_mamba"
         backend = resolve_backend(backend)
         if freq_downsample < 1:
@@ -171,6 +178,21 @@ class TFMambaSpecNet(nn.Module):
             self.phase_up = nn.ModuleList([UpBlock2d(a, b) for a, b in ups])
             self.phase_out = nn.Conv2d(C0, 2, kernel_size=1)
         self.hidden_proj = nn.Linear(C * hidden_subbands, hidden_dim)
+        self.mag_gain = None
+        if residual_gain_limit:
+            # Preserve the baseline RNG state when adding a head to a paired experiment.
+            with torch.random.fork_rng(devices=[]):
+                self.mag_gain = nn.Conv2d(C0, 1, kernel_size=1)
+                init_output_layer(self.mag_gain, "residual")
+            self._register_load_state_dict_pre_hook(self._load_legacy_gain)
+
+    def _load_legacy_gain(self, state_dict, prefix, *args):
+        """A checkpoint predating the gain head starts with exactly the original mask."""
+        weight_key = prefix + "mag_gain.weight"
+        bias_key = prefix + "mag_gain.bias"
+        if weight_key not in state_dict and bias_key not in state_dict:
+            state_dict[weight_key] = torch.zeros_like(self.mag_gain.weight)
+            state_dict[bias_key] = torch.zeros_like(self.mag_gain.bias)
 
     def forward(self, x: Tensor, return_hidden: bool = False):
         """Enhanced spectrogram (B, F, T), plus the hidden features with ``return_hidden``."""
@@ -201,8 +223,14 @@ class TFMambaSpecNet(nn.Module):
         pooled = F.adaptive_avg_pool2d(z, (self.hidden_subbands, T))                 # (B, C, S, T)
         hidden = self.hidden_proj(pooled.permute(0, 3, 1, 2).reshape(B, T, -1))
 
-        mag = self.mag_out(self._decode(z, skips, self.mag_up)).squeeze(1)
-        out = {"spec": apply_output_mode(mag, spec, self.output_mode), "hidden": hidden, "phase": None}
+        mag_features = self._decode(z, skips, self.mag_up)
+        mag = self.mag_out(mag_features).squeeze(1)
+        enhanced = apply_output_mode(mag, spec, self.output_mode)
+        if self.mag_gain is not None:
+            # Bound the log gain on the compressed magnitude. Zero logits preserve the original mask.
+            gain = self.mag_gain(mag_features).squeeze(1).to(enhanced.dtype)
+            enhanced = enhanced * torch.exp(self.residual_gain_limit * torch.tanh(gain))
+        out = {"spec": enhanced, "hidden": hidden, "phase": None}
         if self.predicts_phase:
             out["phase"] = phase_from(self.phase_out(self._decode(z, skips, self.phase_up)).float())
         return out

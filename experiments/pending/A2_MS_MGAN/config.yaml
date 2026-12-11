@@ -1,0 +1,31 @@
+# A2: MS (frame-vector CleanSpecNet, 5 bidirectional Mamba layers, 19.5M) + metric discriminator, the TF2 scheme:
+# weight 0.3, 600 discriminator-only steps, LR 2e-5, 4 epochs of 10,000 steps of 8 x 2.048 s on the all-data
+# mixture (~182 h), polarity inversion p 0.5, validation and selection on the multi-domain dev set (val/pesq).
+# MS's own loss is kept (L1 on the log1p magnitude); the discriminator scores the resynthesis with the noisy phase.
+# Note: MS itself was trained on 15.36 s crops; the 2.048 s crops of the TF2 scheme are kept so that the
+# refinement budget and the discriminator inputs match TF2.
+base: ../../../configs/all_data/MS_spec_mamba.yaml
+model:
+  architecture: ../../../configs/model/cleanunet2_mamba_spec.yaml
+  init: {cleanspecnet_checkpoint: logs/all/MS_spec_mamba/last.ckpt}
+  train_cleanunet: false
+data:
+  batch_size: 8
+  segment_size: 32768
+  val_list_path: filelists/dev_multi.csv
+  mixture: {epoch_size: 80000, worker_stderr: experiments/pending/A2_MS_MGAN/worker_stderr.log}
+loss:
+  mode: spec
+  metric_gan: {weight: 0.3, pesq_workers: 16, warmup_steps: 600}
+optim: {lr: 2.0e-5}
+augment_polarity: 0.5
+trainer: {max_epochs: 4}
+callbacks:
+  best_checkpoint:
+    monitor: val/pesq
+    mode: max
+    save_top_k: 2
+    filename: "best-epoch{epoch:03d}-pesq{val/pesq:.3f}"
+    dirpath: experiments/pending/A2_MS_MGAN
+logger:
+  tensorboard: {save_dir: experiments/pending, name: A2_MS_MGAN/tb}

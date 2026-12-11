@@ -1,0 +1,12 @@
+# A3: M2 (configs/all_data/M2_wave_mamba_mgan.yaml), seed 2, from the selected checkpoint of A3_M1_s2.
+base: ../../../configs/all_data/M2_wave_mamba_mgan.yaml
+model:
+  architecture: ../../../configs/model/cleanunet_mamba_bidir_e8.yaml
+  init: {cleanunet_checkpoint: experiments/pending/A3_M1_s2/selected.ckpt}
+data:
+  mixture: {worker_stderr: experiments/pending/A3_M2_s2/worker_stderr.log}
+callbacks:
+  best_checkpoint: {dirpath: experiments/pending/A3_M2_s2}
+logger:
+  tensorboard: {save_dir: experiments/pending, name: A3_M2_s2/tb}
+seed: 2

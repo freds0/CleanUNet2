@@ -25,6 +25,34 @@ it leaves out so that no evaluation speaker, noise recording or file reaches tra
 python -I scripts/datasets/make_training_lists.py --root <root> --out <root>/_lists   # ~15 min, 16 processes
 ```
 
+## Alcateia studio speech
+
+Prepare a locally available licensed copy with a `path,speaker` CSV (or the same columns in TSV). Use the same
+speaker ID for every recording of that speaker. Paths can be absolute or relative to the corpus root.
+
+```bash
+python scripts/datasets/prepare_alcateia.py \
+  --root ~/DATASETS/dataset_alcateia_dubladores_audiobooks-11-07-2023 \
+  --metadata /path/to/speakers.csv \
+  --lists-dir ~/DATASETS_CleanUNet/_lists \
+  --eval-dir ~/DATASETS/alcateia_eval_seed0 \
+  --wham-root ~/DATASETS_CleanUNet/wham_noise/wham_noise
+```
+
+When the layout identifies speakers reliably, replace `--metadata` with `--speaker-dir-depth 1` for directories of
+the form `root/<speaker>/...`. The script assigns speakers to disjoint splits and writes only train speech to
+`speech_alcateia.tsv`. Each of dev and test receives 10% of speakers by default, with at least one speaker per split.
+Leave out `--wham-root` for manifest preparation alone. To render with a different held-out noise source, supply
+both `--dev-noise-list` and `--test-noise-list` with the same absolute path/rate/frames TSV format as the training lists.
+The default WHAM! partitions are `cv` for dev and `tt` for test. Verify that evaluation noise recordings remain outside
+training, including alternate copies at other sample rates. The script checks for shared paths in the noise manifests.
+
+The new evaluation directory contains `dev.csv` and `test.csv` of fixed noise mixtures at 16 kHz. Each clip uses
+four seconds from a distinct original file by default, with a per-speaker cap of 20 clips. Use `--eval-seconds`
+to set the clip length for collections of shorter takes. The `*_identity.csv` lists use the
+same clean clip as model input and reference to measure speech preservation. The inventories and mixture TSVs record
+the speaker assignments, source files, excerpt offsets and target SNRs for audit and reproducibility.
+
 ## Benchmarks
 
 Sizes checked on 2026-10-24 against the servers (`check all`).
